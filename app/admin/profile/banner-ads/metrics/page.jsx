@@ -67,11 +67,12 @@ export default function MetricsPage() {
     try {
       const [businessesRes, placementsRes] = await Promise.all([
         axios.get('/admin/bannerAds/businesses'),
-        axios.get('/admin/bannerAds/placements')
+        axios.get('/admin/bannerAds/config')
       ]);
       
       setBusinesses(businessesRes.data.businesses || []);
-      setPlacements(placementsRes.data.placements || []);
+      // The three fixed spots stand in for the old placements list (feature 1017).
+      setPlacements((placementsRes.data.spots || []).map((spot) => ({ placementId: spot.id, name: spot.name })));
       
       await fetchMetrics();
     } catch (error) {

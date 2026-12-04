@@ -1,6 +1,7 @@
 // Pure-function checks for small shared utilities (no page, no browser, no server).
 import { test, expect } from '@playwright/test';
 import { tidyUrl, tidyLinksInHtml, normaliseLinkInput, isGoogleMapsUrl, splitThreadContent, sizedPictureUrl } from '../../utils/helpers/threads/richText.js';
+import { checkFile, allOk, requirementText, niceDay } from '../../utils/bannerAds/adFiles.js';
 import { isTravelRequest, isIndiaToIndia, getTravelCardLabel, getTravelFieldLabel, formatTravelDate, getTravelPlaceText } from '../../components/adverts/travelRequests.js';
 
 // Tidied URL display for thread links - featureplans/threads-url-display.md.
@@ -105,4 +106,62 @@ test('India to India is refused; one end must be in Australia', () => {
   expect(isIndiaToIndia({ fromPlace: 'India', toPlace: 'India' })).toBe(true);
   expect(isIndiaToIndia({ fromPlace: 'India', toPlace: 'Perth / WA' })).toBe(false);
   expect(isIndiaToIndia({})).toBe(false);
+});
+
+// Banner ad file checks (feature 1017): the OK / NOT OK lines the ad form shows the moment a file
+// is picked. The limits come from the settings; the shape rule is "right shape, at least the
+// smallest size", not exact pixels.
+const AD_CONFIG = {
+  settings: { secondsPerAd: 5, pictureMaxMb: 5, movingMaxMb: 5, flyerMaxMb: 10, tapVideoMaxSeconds: 60, tapVideoMaxMb: 40 },
+  rules: {
+    pictureFormats: ['jpg', 'jpeg', 'png', 'webp'], movingFormats: ['mp4'], flyerFormats: ['pdf', 'jpg', 'jpeg', 'png', 'webp'],
+    tapVideoFormats: ['mp4'], shapeTolerance: 0.03, movingGraceSeconds: 0.25, tapVideoGraceSeconds: 0.5,
+  },
+  variants: {
+    desktop: { min: { width: 728, height: 90 }, recommended: { width: 1456, height: 180 } },
+    phone: { min: { width: 320, height: 50 }, recommended: { width: 640, height: 100 } },
+    box: { min: { width: 300, height: 250 }, recommended: { width: 600, height: 500 } },
+  },
+};
+const MB = 1024 * 1024;
+const adCheck = (purpose, variant, facts) => checkFile({ purpose, variant, facts, config: AD_CONFIG });
+const line = (checks, name) => checks.find((c) => c.name === name);
+
+test('banner ad pictures: right shape and big enough is OK; wrong shape, too small, too heavy or a GIF is NOT OK', () => {
+  expect(allOk(adCheck('picture', 'desktop', { format: 'png', bytes: 1 * MB, width: 1456, height: 180 }))).toBe(true);
+  expect(allOk(adCheck('picture', 'desktop', { format: 'jpg', bytes: 4 * MB, width: 2912, height: 362 }))).toBe(true); // bigger, a pixel or two off
+  expect(allOk(adCheck('picture', 'box', { format: 'webp', bytes: 2 * MB, width: 300, height: 250 }))).toBe(true); // the smallest allowed
+
+  const square = adCheck('picture', 'desktop', { format: 'png', bytes: 3 * MB, width: 1024, height: 1024 });
+  expect(line(square, 'Size')).toEqual({ name: 'Size', ok: false, value: '1024 x 1024', message: 'wrong shape - make it 1456 x 180' });
+  expect(line(square, 'Weight').ok).toBe(true);
+  expect(allOk(square)).toBe(false);
+
+  expect(line(adCheck('picture', 'phone', { format: 'jpg', bytes: MB, width: 160, height: 25 }), 'Size').message).toBe('too small - at least 320 x 50, best 640 x 100');
+  expect(line(adCheck('picture', 'box', { format: 'jpg', bytes: 6.4 * MB, width: 600, height: 500 }), 'Weight')).toMatchObject({ ok: false, value: '6.4 MB', message: 'limit is 5 MB' });
+  expect(line(adCheck('picture', 'box', { format: 'gif', bytes: MB, width: 600, height: 500 }), 'Type')).toMatchObject({ ok: false, value: 'GIF', message: 'must be JPG, PNG, WEBP' });
+  expect(line(adCheck('picture', 'box', { format: 'png', bytes: MB }), 'Size').message).toBe('could not read the size');
+  expect(allOk([])).toBe(false);
+});
+
+test('banner ad videos and flyers: a moving banner fits the seconds per ad, a tapped video its own limits, a flyer only type and weight', () => {
+  expect(allOk(adCheck('moving', 'desktop', { format: 'mp4', bytes: 1.2 * MB, width: 1456, height: 180, duration: 5.1 }))).toBe(true);
+  const long = adCheck('moving', 'desktop', { format: 'mp4', bytes: 6.4 * MB, width: 1920, height: 1080, duration: 10 });
+  expect(long.map((c) => [c.name, c.ok])).toEqual([['Type', true], ['Length', false], ['Size', false], ['Weight', false]]);
+  expect(line(long, 'Length')).toMatchObject({ value: '10.0 seconds', message: 'must be 5 seconds or less' });
+
+  expect(allOk(adCheck('tapVideo', undefined, { format: 'mp4', bytes: 38 * MB, width: 1080, height: 1920, duration: 60.3 }))).toBe(true);
+  expect(line(adCheck('tapVideo', undefined, { format: 'mp4', bytes: 38 * MB, duration: 75 }), 'Length').message).toBe('must be 60 seconds or less');
+  expect(line(adCheck('tapVideo', undefined, { format: 'mp4', bytes: 41 * MB, duration: 30 }), 'Weight').message).toBe('limit is 40 MB');
+
+  expect(adCheck('flyer', undefined, { format: 'pdf', bytes: 8 * MB }).map((c) => c.name)).toEqual(['Type', 'Weight']);
+  expect(allOk(adCheck('flyer', undefined, { format: 'pdf', bytes: 8 * MB }))).toBe(true);
+  expect(line(adCheck('flyer', undefined, { format: 'mp4', bytes: MB }), 'Type').message).toBe('must be PDF, JPG, PNG, WEBP');
+
+  // A raised setting is followed straight away.
+  const eight = { ...AD_CONFIG, settings: { ...AD_CONFIG.settings, secondsPerAd: 8 } };
+  expect(allOk(checkFile({ purpose: 'moving', variant: 'box', facts: { format: 'mp4', bytes: MB, width: 600, height: 500, duration: 8 }, config: eight }))).toBe(true);
+  expect(requirementText({ purpose: 'moving', variant: 'box', config: eight })).toBe('600 x 500 pixels, MP4 with no sound, 8 seconds or less, up to 5 MB');
+  expect(requirementText({ purpose: 'picture', variant: 'desktop', config: AD_CONFIG })).toBe('1456 x 180 pixels, JPG, PNG, WEBP, up to 5 MB');
+  expect(niceDay('2026-11-01')).toBe('1 Nov 2026');
 });
