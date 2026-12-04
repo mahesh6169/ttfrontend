@@ -223,15 +223,25 @@ function BusinessModal({ business, isEdit, onClose, onSuccess }) {
     e.preventDefault();
     setSaving(true);
 
+    // The same name or ABN as another business is refused. The same email is allowed, but the
+    // server asks first; "OK" sends the save again with the yes.
+    const send = (extra = {}) =>
+      isEdit
+        ? axios.put(`/admin/bannerAds/businesses/${business.businessId}`, { ...formData, ...extra })
+        : axios.post('/admin/bannerAds/businesses', { ...formData, ...extra });
+
     try {
-      if (isEdit) {
-        await axios.put(`/admin/bannerAds/businesses/${business.businessId}`, formData);
-      } else {
-        await axios.post('/admin/bannerAds/businesses', formData);
+      try {
+        await send();
+      } catch (error) {
+        const body = error.response?.data;
+        if (body?.code !== 'EMAIL_IN_USE' || !window.confirm(body.message)) throw error;
+        await send({ confirmSharedEmail: true });
       }
       onSuccess();
     } catch (error) {
-      alert(error.response?.data?.message || 'Failed to save business');
+      const body = error.response?.data;
+      if (body?.code !== 'EMAIL_IN_USE') alert(body?.message || 'Failed to save business');
     } finally {
       setSaving(false);
     }
