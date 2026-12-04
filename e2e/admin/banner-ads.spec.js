@@ -118,11 +118,9 @@ test.describe('banner ads admin', () => {
     await page.goto('/admin/profile/settings/banner-ads');
     await expect(seconds).toHaveValue('8', { timeout: 20_000 });
     await seconds.fill('4');
-    page.once('dialog', async (dialog) => {
-      expect(dialog.message()).toContain('3 booked ads will stay on screen for 4 seconds each turn instead of 8.');
-      await dialog.dismiss();
-    });
     await page.getByRole('button', { name: 'Save numbers' }).click();
+    await expect(page.getByText('3 booked ads will stay on screen for 4 seconds each turn instead of 8.')).toBeVisible();
+    await page.getByRole('button', { name: 'Cancel' }).click();
     await expect(page.getByRole('status')).toContainText('Nothing was changed.');
 
     // Victoria has three ads booked, so two places is refused outright.
@@ -135,8 +133,12 @@ test.describe('banner ads admin', () => {
     // Reset puts the numbers back.
     await page.reload();
     // Two questions: "put the numbers back?" and, because 8 seconds drops to 5, "are you sure?".
-    page.on('dialog', (dialog) => dialog.accept());
+    // All questions use the site's own confirm box, never the browser's pop-up.
+    page.on('dialog', () => { throw new Error('a browser pop-up appeared'); });
     await page.getByRole('button', { name: 'Reset to recommended' }).click();
+    await page.getByRole('button', { name: 'Reset', exact: true }).click();
+    await expect(page.getByText('3 booked ads will stay on screen for 5 seconds each turn instead of 8.')).toBeVisible();
+    await page.getByRole('button', { name: 'Yes, save' }).click();
     await expect(page.getByRole('status')).toContainText('back to their recommended values');
     await expect(seconds).toHaveValue('5');
   });

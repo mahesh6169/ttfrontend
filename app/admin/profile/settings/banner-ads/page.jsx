@@ -7,6 +7,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import axios from '@/utils/axiosConfig';
+import useConfirm from '../../banner-ads/components/useConfirm';
 
 const URL = '/admin/platform-settings/banner-ads';
 
@@ -32,6 +33,7 @@ export default function BannerAdSettingsPage() {
   const [draft, setDraft] = useState({});
   const [saving, setSaving] = useState('');
   const [message, setMessage] = useState({ type: '', text: '' });
+  const [ask, confirmBox] = useConfirm();
 
   const take = (res) => {
     setData(res.data);
@@ -54,8 +56,12 @@ export default function BannerAdSettingsPage() {
     } catch (error) {
       const body = error.response?.data;
       if (body?.code === 'CONFIRM_NEEDED') {
-        const question = `${body.warnings.join('\n\n')}\n\nAre you sure?`;
-        if (!window.confirm(question)) {
+        const yes = await ask({
+          title: 'This change affects ads that are already booked',
+          message: [...body.warnings, 'Are you sure?'],
+          confirmText: 'Yes, save',
+        });
+        if (!yes) {
           setMessage({ type: 'info', text: 'Nothing was changed.' });
           return;
         }
@@ -103,7 +109,12 @@ export default function BannerAdSettingsPage() {
   };
 
   const reset = async () => {
-    if (!window.confirm('Put the eight numbers back to their recommended values? The three switches are not changed.')) return;
+    const yes = await ask({
+      title: 'Reset to recommended?',
+      message: 'The eight numbers go back to their recommended values. The three switches are not changed.',
+      confirmText: 'Reset',
+    });
+    if (!yes) return;
     setSaving('reset');
     await send((confirm) => axios.post(`${URL}/reset`, confirm ? { confirm: true } : {}), 'The eight numbers are back to their recommended values.');
     setSaving('');
@@ -218,6 +229,7 @@ export default function BannerAdSettingsPage() {
           </ul>
         </>
       )}
+      {confirmBox}
     </div>
   );
 }

@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import axios from '@/utils/axiosConfig';
 import BannerAdsHeader from '../components/BannerAdsHeader';
+import useConfirm from '../components/useConfirm';
 import { niceDay, TAP_LABELS, LABEL_STYLES, LABEL_WORDS } from '@/utils/bannerAds/adFiles';
 
 const FILTERS = ['all', 'running', 'upcoming', 'paused', 'ended'];
@@ -16,6 +17,7 @@ export default function AllAdsPage() {
   const [ads, setAds] = useState(null);
   const [filter, setFilter] = useState('all');
   const [message, setMessage] = useState({ type: '', text: '' });
+  const [ask, confirmBox] = useConfirm();
 
   const load = () =>
     axios
@@ -28,7 +30,7 @@ export default function AllAdsPage() {
   }, []);
 
   const act = async (ad, action, question) => {
-    if (question && !window.confirm(question)) return;
+    if (question && !(await ask(question))) return;
     setMessage({ type: '', text: '' });
     try {
       if (action === 'delete') await axios.delete(`/admin/bannerAds/ads/${ad.adId}`);
@@ -131,12 +133,12 @@ export default function AllAdsPage() {
                       )}
                       <Link href={`/admin/profile/banner-ads/create?copy=${ad.adId}`} className={button}>Book again</Link>
                       {ad.label !== 'ended' && (
-                        <button type="button" className="font-medium text-amber-700 hover:underline" onClick={() => act(ad, 'end', `End "${ad.name}" now? This cannot be undone. Its numbers are kept.`)}>
+                        <button type="button" className="font-medium text-amber-700 hover:underline" onClick={() => act(ad, 'end', { title: `End "${ad.name}" now?`, message: 'This cannot be undone. Its numbers are kept.', confirmText: 'End ad' })}>
                           End
                         </button>
                       )}
                       {!ad.hasRun && (
-                        <button type="button" className="font-medium text-red-700 hover:underline" onClick={() => act(ad, 'delete', `Delete "${ad.name}"? It has never been shown, so nothing is lost.`)}>
+                        <button type="button" className="font-medium text-red-700 hover:underline" onClick={() => act(ad, 'delete', { title: `Delete "${ad.name}"?`, message: 'It has never been shown, so nothing is lost.', confirmText: 'Delete' })}>
                           Delete
                         </button>
                       )}
@@ -148,6 +150,7 @@ export default function AllAdsPage() {
           </table>
         </div>
       )}
+      {confirmBox}
     </>
   );
 }

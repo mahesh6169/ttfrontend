@@ -7,6 +7,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import axios from '@/utils/axiosConfig';
+import { toast } from 'react-toastify';
 import { FaRegCopy, FaCheck } from 'react-icons/fa';
 import BannerAdsHeader from '../components/BannerAdsHeader';
 
@@ -75,7 +76,7 @@ function CopyButton({ text, label = 'Copy for an advertiser' }) {
       setCopied(true);
       setTimeout(() => setCopied(false), 2500);
     } catch {
-      window.prompt('Copy this text:', text);
+      toast.error('Could not copy. Select the text on the page and copy it by hand.');
     }
   };
   return (

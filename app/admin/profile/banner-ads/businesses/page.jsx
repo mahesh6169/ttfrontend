@@ -1,6 +1,8 @@
 'use client';
 import { useState, useEffect } from 'react';
 import axios from '@/utils/axiosConfig';
+import { toast } from 'react-toastify';
+import useConfirm from '../components/useConfirm';
 import { FaPlus, FaPencilAlt, FaTrash, FaSearch } from 'react-icons/fa';
 
 export default function BusinessesPage() {
@@ -10,6 +12,7 @@ export default function BusinessesPage() {
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
   const [selectedBusiness, setSelectedBusiness] = useState(null);
+  const [ask, confirmBox] = useConfirm();
 
   useEffect(() => {
     fetchBusinesses();
@@ -39,15 +42,18 @@ export default function BusinessesPage() {
   };
 
   const handleDelete = async (businessId) => {
-    if (!confirm('Are you sure you want to delete this business? This cannot be undone.')) {
-      return;
-    }
+    const yes = await ask({
+      title: 'Delete this business?',
+      message: 'This cannot be undone.',
+      confirmText: 'Delete',
+    });
+    if (!yes) return;
 
     try {
       await axios.delete(`/admin/bannerAds/businesses/${businessId}`);
       fetchBusinesses();
     } catch (error) {
-      alert(error.response?.data?.message || 'Failed to delete business');
+      toast.error(error.response?.data?.message || 'Failed to delete business');
     }
   };
 
@@ -193,6 +199,7 @@ export default function BusinessesPage() {
           }}
         />
       )}
+      {confirmBox}
     </div>
   );
 }
@@ -218,6 +225,7 @@ function BusinessModal({ business, isEdit, onClose, onSuccess }) {
     }
   });
   const [saving, setSaving] = useState(false);
+  const [ask, confirmBox] = useConfirm();
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -235,13 +243,19 @@ function BusinessModal({ business, isEdit, onClose, onSuccess }) {
         await send();
       } catch (error) {
         const body = error.response?.data;
-        if (body?.code !== 'EMAIL_IN_USE' || !window.confirm(body.message)) throw error;
+        if (body?.code !== 'EMAIL_IN_USE') throw error;
+        const yes = await ask({
+          title: 'This email is already in use',
+          message: `${body.usedBy} already uses this email. Two businesses can share one email. Save anyway?`,
+          confirmText: 'Save anyway',
+        });
+        if (!yes) return;
         await send({ confirmSharedEmail: true });
       }
       onSuccess();
     } catch (error) {
       const body = error.response?.data;
-      if (body?.code !== 'EMAIL_IN_USE') alert(body?.message || 'Failed to save business');
+      toast.error(body?.message || 'Failed to save business');
     } finally {
       setSaving(false);
     }
@@ -430,6 +444,7 @@ function BusinessModal({ business, isEdit, onClose, onSuccess }) {
           </div>
         </form>
       </div>
+      {confirmBox}
     </div>
   );
 }
