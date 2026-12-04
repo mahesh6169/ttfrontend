@@ -216,6 +216,25 @@ test.describe('banner ads admin', () => {
     await expect(page.getByTestId('file-tap.video')).toContainText('MP4, 60 seconds or less, up to 40 MB');
     await page.getByRole('radio', { name: /^A moving banner/ }).check();
     await expect(page.getByTestId('file-box.video')).toContainText('MP4 with no sound, 5 seconds or less, up to 5 MB');
+
+    // The form is half filled: going to another page asks first, in the site's own box.
+    const pages = page.getByRole('navigation', { name: 'Banner ads pages' });
+    await pages.getByRole('link', { name: 'All ads' }).click();
+    await expect(page.getByText('Leave without saving?')).toBeVisible();
+    await page.getByRole('button', { name: 'Stay' }).click();
+    await expect(page).toHaveURL(/banner-ads\/create/);
+    await expect(page.getByLabel('Ad name')).toHaveValue('E2E wrong shape'); // nothing was lost
+    await pages.getByRole('link', { name: 'All ads' }).click();
+    await page.getByRole('button', { name: 'Leave' }).click();
+    await expect(page.getByRole('heading', { name: 'All ads' })).toBeVisible({ timeout: 20_000 });
+
+    // An untouched form lets you go without a question, and Cancel never asks.
+    await page.goto('/admin/profile/banner-ads/create');
+    await expect(page.getByLabel('Ad name')).toBeVisible({ timeout: 20_000 });
+    await page.getByLabel('Ad name').fill('E2E cancelled');
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    await expect(page.getByRole('heading', { name: 'All ads' })).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText('E2E cancelled')).toHaveCount(0);
   });
 
   test('the help page explains the spots, sizes and limits from the live settings, and the old Spots page is gone', async ({ page }) => {

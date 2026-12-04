@@ -262,6 +262,7 @@ export default function BannerAdsHelpPage() {
   Size:    1920 x 1080    NOT OK - wrong shape - make it ${size(variants.desktop.recommended)}
   Weight:  6.4 MB         NOT OK - limit is ${settings.movingMaxMb} MB`}</pre>
           <p>Anything NOT OK must be replaced before the ad can be saved. The site checks the file once more after it is uploaded.</p>
+          <p>A file is uploaded as soon as it passes, before the ad is saved. Replacing or removing it, pressing Cancel, or leaving the form (the site asks first) removes it again. Anything still left behind - a closed tab, a lost connection - is cleared out automatically within a day or so. Files that a saved ad uses are never touched.</p>
         </Section>
 
         <Section id="settings" title="11. Settings and safeguards">

@@ -4,11 +4,12 @@
 // Two independent questions decide the creative: "What shows in the spot" (a still picture or a
 // moving banner) and "What happens when tapped" (exactly one of six). Every limit shown comes
 // from the settings (GET /admin/bannerAds/config).
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import axios from '@/utils/axiosConfig';
 import AdFilePicker, { ShapePreview } from './AdFilePicker';
+import useConfirm from './useConfirm';
 import { TAP_LABELS, niceDay } from '@/utils/bannerAds/adFiles';
 
 const SHAPES = ['desktop', 'phone', 'box'];
@@ -81,6 +82,69 @@ export default function AdForm({ mode, ad, copiedFrom }) {
   const [busy, setBusy] = useState({});
   const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState([]);
+  const [dirty, setDirty] = useState(false);
+  const [ask, confirmBox] = useConfirm();
+
+  // Files are uploaded the moment they are picked, before the ad is saved. Leaving the form
+  // without saving removes the files uploaded on this visit. The files the saved ad already had
+  // are never touched (and the server refuses to remove a file any saved ad uses).
+  const filesRef = useRef(files);
+  filesRef.current = files;
+  const leaving = useRef(false);
+  const savedIds = useMemo(
+    () => new Set(Object.values(initial.files).map((value) => value?.asset?.publicId).filter(Boolean)),
+    [initial]
+  );
+  const removeUnsavedFiles = useCallback(async () => {
+    const mine = Object.values(filesRef.current)
+      .map((value) => value?.asset)
+      .filter((asset) => asset?.publicId && !savedIds.has(asset.publicId));
+    await Promise.all(
+      mine.map((asset) =>
+        axios.post('/admin/bannerAds/delete-asset', { publicId: asset.publicId, resourceType: asset.resourceType }).catch(() => {})
+      )
+    );
+  }, [savedIds]);
+  const leave = useCallback(
+    async (href) => {
+      leaving.current = true;
+      await removeUnsavedFiles();
+      router.push(href);
+    },
+    [removeUnsavedFiles, router]
+  );
+
+  // With unsaved work on the form, a click on any other page of the site asks first; closing or
+  // reloading the tab gets the browser's own "leave site?" question.
+  useEffect(() => {
+    if (!dirty) return undefined;
+    const onClick = async (event) => {
+      if (leaving.current || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return;
+      const link = event.target.closest?.('a[href]');
+      if (!link || link.target === '_blank' || link.origin !== window.location.origin) return;
+      if (link.pathname === window.location.pathname) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const yes = await ask({
+        title: 'Leave without saving?',
+        message: 'This ad is not saved. If you leave, what you entered is lost and the files you uploaded are removed.',
+        confirmText: 'Leave',
+        cancelText: 'Stay',
+      });
+      if (yes) leave(link.pathname + link.search);
+    };
+    const onUnload = (event) => {
+      if (leaving.current) return;
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    document.addEventListener('click', onClick, true);
+    window.addEventListener('beforeunload', onUnload);
+    return () => {
+      document.removeEventListener('click', onClick, true);
+      window.removeEventListener('beforeunload', onUnload);
+    };
+  }, [dirty, ask, leave]);
 
   useEffect(() => {
     Promise.all([axios.get('/admin/bannerAds/config'), axios.get('/admin/bannerAds/businesses')])
@@ -94,10 +158,12 @@ export default function AdForm({ mode, ad, copiedFrom }) {
   // Any change clears the "not saved" box, so an old message never sits under a corrected form.
   const set = (name, value) => {
     setErrors([]);
+    setDirty(true);
     setFields((current) => ({ ...current, [name]: value }));
   };
   const setFile = (key) => (value) => {
     setErrors([]);
+    setDirty(true);
     setFiles((current) => ({ ...current, [key]: value }));
   };
   const onBusy = useCallback((id, isBusy) => setBusy((current) => ({ ...current, [id]: isBusy })), []);
@@ -157,6 +223,9 @@ export default function AdForm({ mode, ad, copiedFrom }) {
     try {
       if (mode === 'edit') await axios.put(`/admin/bannerAds/ads/${ad.adId}`, body);
       else await axios.post('/admin/bannerAds/ads', body);
+      // Saved: nothing to ask about or clean up on the way out. (Files the ad no longer uses
+      // are removed by the server as part of the save.)
+      leaving.current = true;
       router.push('/admin/profile/banner-ads/ads');
     } catch (error) {
       const data = error.response?.data;
@@ -346,12 +415,15 @@ export default function AdForm({ mode, ad, copiedFrom }) {
         <button type="submit" disabled={saving || anyUploading} className="rounded-md bg-teal-700 px-5 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-60">
           {saving ? 'Saving...' : mode === 'edit' ? 'Save changes' : 'Save ad'}
         </button>
-        <Link href="/admin/profile/banner-ads/ads" className="text-sm font-medium text-slate-600 hover:text-slate-900">Cancel</Link>
+        <button type="button" onClick={() => leave('/admin/profile/banner-ads/ads')} disabled={saving} className="text-sm font-medium text-slate-600 hover:text-slate-900">
+          Cancel
+        </button>
         {notOk.length > 0 && <span className="text-sm font-medium text-red-700">A file is NOT OK - replace it to save.</span>}
         {mode !== 'edit' && notOk.length === 0 && (
           <span className="text-xs text-slate-500">A saved ad is booked straight away and holds its place. Visitors see it only when the spot is switched on.</span>
         )}
       </div>
+      {confirmBox}
     </form>
   );
 }
