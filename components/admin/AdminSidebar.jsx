@@ -3,7 +3,7 @@
 import React, { memo, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, usePathname } from 'next/navigation';
-import { FaUsers, FaAd, FaCog, FaClipboardList, FaDollarSign, FaChevronDown, FaChevronRight, FaBuilding, FaThLarge, FaPlusCircle, FaChartBar, FaSync } from 'react-icons/fa';
+import { FaUsers, FaAd, FaCog, FaClipboardList, FaDollarSign, FaChevronDown, FaChevronRight, FaBuilding, FaThLarge, FaPlusCircle, FaChartBar, FaSync, FaQuestionCircle } from 'react-icons/fa';
 import { MdEvent, MdCategory, MdLocalOffer } from 'react-icons/md';
 import { RiAdvertisementFill } from 'react-icons/ri';
 import { BsChatText } from 'react-icons/bs'; 
@@ -25,11 +25,11 @@ const AdminSidebar = ({ onLinkClick }) => {
       isOpen: bannerAdsOpen,
       setIsOpen: setBannerAdsOpen,
       subItems: [
-        { label: 'Dashboard', href: '/admin/profile/banner-ads', icon: <FaChartBar /> },
-        { label: 'Manage Ads', href: '/admin/profile/banner-ads/ads', icon: <FaAd /> },
+        { label: 'What Runs Where', href: '/admin/profile/banner-ads', icon: <FaThLarge /> },
+        { label: 'All Ads', href: '/admin/profile/banner-ads/ads', icon: <FaAd /> },
         { label: 'Manage Businesses', href: '/admin/profile/banner-ads/businesses', icon: <FaBuilding /> },
-        { label: 'Manage Placements', href: '/admin/profile/banner-ads/placements', icon: <FaThLarge /> },
         { label: 'View Metrics', href: '/admin/profile/banner-ads/metrics', icon: <FaChartBar /> },
+        { label: 'Help / Information', href: '/admin/profile/banner-ads/help', icon: <FaQuestionCircle /> },
       ]
     },
     {

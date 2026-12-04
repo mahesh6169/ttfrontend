@@ -1,273 +1,156 @@
 'use client';
-import { useState, useEffect } from 'react';
+
+// All ads (feature 1017): every ad with its spot, states, dates and whether it is Running,
+// Upcoming, Paused or Ended. Pause frees the ad's place; an ad that has been shown to visitors
+// can be ended but never deleted, so its numbers stay for the report.
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import axios from '@/utils/axiosConfig';
-import { FaPlusCircle, FaEdit, FaTrash, FaPause, FaPlay, FaEye, FaClock } from 'react-icons/fa';
+import BannerAdsHeader from '../components/BannerAdsHeader';
+import useConfirm from '../components/useConfirm';
+import { niceDay, TAP_LABELS, LABEL_STYLES, LABEL_WORDS } from '@/utils/bannerAds/adFiles';
 
-export default function ManageAdsPage() {
-  const [ads, setAds] = useState([]);
-  const [businesses, setBusinesses] = useState([]);
-  const [placements, setPlacements] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [filter, setFilter] = useState('all'); // all, active, paused, expired
+const FILTERS = ['all', 'running', 'upcoming', 'paused', 'ended'];
+const SPOT_NAMES = { NATIONAL: 'National strip', LOCAL_TOP: 'Local top banner', IN_LIST: 'In-list box' };
+
+export default function AllAdsPage() {
+  const [ads, setAds] = useState(null);
+  const [filter, setFilter] = useState('all');
+  const [message, setMessage] = useState({ type: '', text: '' });
+  const [ask, confirmBox] = useConfirm();
+
+  const load = () =>
+    axios
+      .get('/admin/bannerAds/ads')
+      .then((res) => setAds(res.data.ads || []))
+      .catch(() => setMessage({ type: 'error', text: 'Could not load the ads. Refresh the page to try again.' }));
 
   useEffect(() => {
-    fetchData();
+    load();
   }, []);
 
-  const fetchData = async () => {
+  const act = async (ad, action, question) => {
+    if (question && !(await ask(question))) return;
+    setMessage({ type: '', text: '' });
     try {
-      // Fetch ads
-      const adsRes = await axios.get('/admin/bannerAds/ads');
-      const allAds = adsRes.data.ads || [];
-      
-      // Fetch businesses for mapping
-      const businessRes = await axios.get('/admin/bannerAds/businesses');
-      const businessesData = businessRes.data.businesses || [];
-      
-      // Fetch placements
-      const placementsRes = await axios.get('/admin/bannerAds/placements');
-      const placementsData = placementsRes.data.placements || [];
-      
-      // Create business map for quick lookup
-      const businessMap = {};
-      businessesData.forEach(b => {
-        businessMap[b._id] = b;
-      });
-      
-      // Transform ads to include business names and placement info
-      const transformedAds = allAds.map(ad => ({
-        ...ad,
-        // Check if businessId is populated object or just ID string
-        businessName: ad.businessId?.name || businessMap[ad.businessId]?.name || 'Unknown Business',
-        businessStatus: ad.businessId?.status || businessMap[ad.businessId]?.status || 'unknown'
-      }));
-      
-      setAds(transformedAds);
-      setBusinesses(businessesData);
-      setPlacements(placementsData);
+      if (action === 'delete') await axios.delete(`/admin/bannerAds/ads/${ad.adId}`);
+      else await axios.patch(`/admin/bannerAds/ads/${ad.adId}/status`, { action });
+      const done = { pause: 'paused - its place is free', activate: 'active again', end: 'ended', delete: 'deleted' }[action];
+      setMessage({ type: 'success', text: `"${ad.name}" is ${done}.` });
+      await load();
     } catch (error) {
-      console.error('Error fetching data:', error);
-    } finally {
-      setLoading(false);
+      setMessage({ type: 'error', text: error.response?.data?.message || 'That did not work. Please try again.' });
     }
   };
 
-  const handleDeleteAd = async (adId) => {
-    if (!window.confirm('Are you sure you want to delete this ad? This action cannot be undone.')) {
-      return;
-    }
-    
-    try {
-      await axios.delete(`/admin/bannerAds/ads/${adId}`);
-      fetchData(); // Refresh the data
-    } catch (error) {
-      console.error('Error deleting ad:', error);
-      alert('Failed to delete ad. Please try again.');
-    }
-  };
-
-  const handleToggleStatus = async (ad) => {
-    const newStatus = ad.status === 'active' ? 'paused' : 'active';
-    
-    try {
-      await axios.put(`/admin/bannerAds/ads/${ad.adId}`, {
-        status: newStatus
-      });
-      fetchData(); // Refresh the data
-    } catch (error) {
-      console.error('Error updating ad status:', error);
-      alert('Failed to update ad status. Please try again.');
-    }
-  };
-
-  const handleCheckExpired = async () => {
-    try {
-      const response = await axios.post('/admin/bannerAds/check-expired');
-      
-      if (response.data.success) {
-        if (response.data.count > 0) {
-          alert(`${response.data.message}\n\nExpired ads:\n${response.data.expired.map(ad => `- ${ad.name} (${ad.adId})`).join('\n')}`);
-        } else {
-          alert(response.data.message);
-        }
-        fetchData(); // Refresh the data to show updated statuses
-      }
-    } catch (error) {
-      console.error('Error checking expired ads:', error);
-      alert('Failed to check expired ads. Please try again.');
-    }
-  };
-
-  const getStatusBadge = (status) => {
-    const badges = {
-      active: 'bg-green-100 text-green-800',
-      paused: 'bg-yellow-100 text-yellow-800',
-      expired: 'bg-red-100 text-red-800'
-    };
-    
-    return (
-      <span className={`inline-flex px-2 text-xs leading-5 font-semibold rounded-full ${badges[status] || 'bg-slate-100 text-slate-800'}`}>
-        {status}
-      </span>
-    );
-  };
-
-  const filteredAds = ads.filter(ad => {
-    if (filter === 'all') return true;
-    return ad.status === filter;
-  });
-
-  if (loading) {
-    return (
-      <div className="flex justify-center items-center h-64">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div>
-      </div>
-    );
-  }
+  const shown = (ads || []).filter((ad) => filter === 'all' || ad.label === filter);
+  const count = (name) => (ads || []).filter((ad) => name === 'all' || ad.label === name).length;
+  const button = 'font-medium text-teal-700 hover:underline';
 
   return (
-    <div className="space-y-6">
-      <div className="flex justify-between items-center">
-        <h1 className="text-2xl font-bold text-slate-900">Manage Banner Ads</h1>
-        <div className="flex gap-2">
+    <>
+      <BannerAdsHeader title="All ads" subtitle="Running and upcoming ads hold a place. Paused and ended ads do not." />
+
+      <div className="mb-4 flex gap-2" role="tablist" aria-label="Filter ads">
+        {FILTERS.map((name) => (
           <button
-            onClick={handleCheckExpired}
-            className="inline-flex items-center px-4 py-2 border border-slate-300 text-sm font-medium rounded-md shadow-sm text-slate-700 bg-white hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-slate-500"
+            key={name}
+            type="button"
+            role="tab"
+            aria-selected={filter === name}
+            onClick={() => setFilter(name)}
+            className={`rounded-full px-3 py-1 text-sm font-medium ${filter === name ? 'bg-teal-700 text-white' : 'bg-white text-slate-700 border border-slate-300 hover:bg-slate-50'}`}
           >
-            <FaClock className="h-5 w-5 mr-2" />
-            Check Expired Ads
+            {name === 'all' ? 'All' : LABEL_WORDS[name]} ({count(name)})
           </button>
-          <Link
-            href="/admin/profile/banner-ads/create"
-            className="inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-md shadow-sm text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500"
-          >
-            <FaPlusCircle className="h-5 w-5 mr-2" />
-            Create New Ad
-          </Link>
-        </div>
+        ))}
       </div>
 
-      {/* Filter Tabs */}
-      <div className="border-b border-slate-200">
-        <nav className="-mb-px flex space-x-8">
-          {['all', 'active', 'paused', 'expired'].map((status) => (
-            <button
-              key={status}
-              onClick={() => setFilter(status)}
-              className={`
-                whitespace-nowrap py-2 px-1 border-b-2 font-medium text-sm capitalize
-                ${filter === status 
-                  ? 'border-blue-500 text-blue-600' 
-                  : 'border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-300'
-                }
-              `}
-            >
-              {status} ({ads.filter(ad => status === 'all' || ad.status === status).length})
-            </button>
-          ))}
-        </nav>
-      </div>
+      {message.text && (
+        <p role="status" className={`mb-3 rounded-md p-3 text-sm ${message.type === 'error' ? 'bg-red-50 text-red-800 border border-red-200' : 'bg-teal-50 text-teal-900 border border-teal-200'}`}>
+          {message.text}
+        </p>
+      )}
 
-      {/* Ads Table */}
-      <div className="bg-white shadow overflow-hidden sm:rounded-md">
-        {filteredAds.length === 0 ? (
-          <div className="text-center py-12">
-            <p className="text-slate-500">No ads found</p>
-          </div>
-        ) : (
-          <ul className="divide-y divide-slate-200">
-            {filteredAds.map((ad) => (
-              <li key={ad._id} className="px-6 py-4 hover:bg-slate-50">
-                <div className="flex items-center justify-between">
-                  <div className="flex-1">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <h3 className="text-sm font-medium text-slate-900">
-                          {ad.name || ad.adId}
-                        </h3>
-                        <p className="text-sm text-slate-500">
-                          {ad.businessName} • {ad.placements.join(', ')}
-                        </p>
-                      </div>
-                      <div className="flex items-center space-x-2">
-                        {getStatusBadge(ad.status)}
-                      </div>
-                    </div>
-                    
-                    <div className="mt-2 flex items-center text-sm text-slate-500">
-                      <span>Placements: {ad.placements.join(', ')}</span>
-                      <span className="mx-2">•</span>
-                      <span>States: {ad.targetStates.length > 0 ? ad.targetStates.join(', ') : 'All'}</span>
-                    </div>
-                    
-                    <div className="mt-1 flex items-center text-sm text-slate-500">
-                      <span>Schedule: {new Date(ad.schedule.startAt).toLocaleDateString()} - {new Date(ad.schedule.endAt).toLocaleDateString()}</span>
-                      <span className="mx-2">•</span>
-                      <span>Images: {(ad.creative?.desktop?.images?.length || 0) + (ad.creative?.mobile?.images?.length || 0)}</span>
-                    </div>
-                    
-                    {ad.counters && (
-                      <div className="mt-1 flex items-center text-sm text-slate-500">
-                        <FaEye className="mr-1" />
-                        <span>{ad.counters.impressions.toLocaleString()} impressions</span>
-                        <span className="mx-2">•</span>
-                        <span>{ad.counters.clicks.toLocaleString()} clicks</span>
-                        {ad.counters.impressions > 0 && (
-                          <>
-                            <span className="mx-2">•</span>
-                            <span>{((ad.counters.clicks / ad.counters.impressions) * 100).toFixed(2)}% CTR</span>
-                          </>
-                        )}
-                      </div>
+      {!ads && !message.text && <p className="text-sm text-slate-500">Loading...</p>}
+      {ads && shown.length === 0 && (
+        <p className="rounded-lg border border-slate-200 bg-white p-6 text-sm text-slate-600">
+          {ads.length === 0 ? 'No ads yet. Use "New ad" to book the first one.' : 'No ads in this list.'}
+        </p>
+      )}
+
+      {shown.length > 0 && (
+        <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+          <table className="min-w-full text-sm">
+            <thead className="bg-slate-50 text-left text-xs uppercase tracking-wider text-slate-500">
+              <tr>
+                <th className="px-4 py-3">Ad</th>
+                <th className="px-4 py-3">Spot</th>
+                <th className="px-4 py-3">Dates</th>
+                <th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3">Shown / tapped</th>
+                <th className="px-4 py-3">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {shown.map((ad) => (
+                <tr key={ad.adId} className="align-top" data-testid={`ad-${ad.adId}`}>
+                  <td className="px-4 py-3">
+                    <p className="font-semibold text-slate-900">{ad.name}</p>
+                    <p className="text-slate-600">{ad.business?.name || 'Unknown business'}</p>
+                    <p className="text-xs text-slate-500">
+                      {ad.show?.kind === 'moving' ? 'Moving banner' : 'Still picture'} - tap: {TAP_LABELS[ad.tap?.type] || 'Nothing'}
+                    </p>
+                  </td>
+                  <td className="px-4 py-3 text-slate-700">
+                    {SPOT_NAMES[ad.spot] || ad.spot}
+                    <p className="text-xs text-slate-500">{ad.spot === 'NATIONAL' ? 'All of Australia' : (ad.states || []).join(', ')}</p>
+                  </td>
+                  <td className="px-4 py-3 text-slate-700">
+                    {niceDay(ad.schedule?.startDate)} to {niceDay(ad.schedule?.endDate)}
+                    {ad.label === 'running' && (
+                      <p className="text-xs text-slate-500">
+                        {ad.daysLeft === 0 ? 'Last day today' : `${ad.daysLeft} day${ad.daysLeft === 1 ? '' : 's'} left`}
+                      </p>
                     )}
-                  </div>
-                  
-                  <div className="ml-4 flex items-center space-x-2">
-                    <button
-                      onClick={() => handleToggleStatus(ad)}
-                      className={`p-2 rounded-full ${
-                        ad.status === 'active' 
-                          ? 'text-yellow-600 hover:bg-yellow-50' 
-                          : 'text-green-600 hover:bg-green-50'
-                      }`}
-                      title={ad.status === 'active' ? 'Pause ad' : 'Activate ad'}
-                    >
-                      {ad.status === 'active' ? <FaPause /> : <FaPlay />}
-                    </button>
-                    
-                    <Link
-                      href={`/admin/profile/banner-ads/edit/${ad.adId}`}
-                      className="p-2 text-blue-600 hover:bg-blue-50 rounded-full"
-                      title="Edit ad"
-                    >
-                      <FaEdit />
-                    </Link>
-                    
-                    <button
-                      onClick={() => handleDeleteAd(ad.adId)}
-                      className="p-2 text-red-600 hover:bg-red-50 rounded-full"
-                      title="Delete ad"
-                    >
-                      <FaTrash />
-                    </button>
-                  </div>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-
-      {/* Summary Stats */}
-      <div className="bg-slate-50 px-6 py-4 rounded-lg">
-        <div className="text-sm text-slate-600">
-          Total: {ads.length} ads • 
-          Active: {ads.filter(a => a.status === 'active').length} • 
-          Paused: {ads.filter(a => a.status === 'paused').length} • 
-          Expired: {ads.filter(a => a.status === 'expired').length}
+                  </td>
+                  <td className="px-4 py-3">
+                    <span className={`rounded-full px-2 py-1 text-xs font-semibold ${LABEL_STYLES[ad.label]}`}>{LABEL_WORDS[ad.label]}</span>
+                  </td>
+                  <td className="px-4 py-3 text-slate-700">
+                    {ad.counters?.impressions || 0} / {ad.counters?.clicks || 0}
+                  </td>
+                  <td className="px-4 py-3">
+                    <div className="flex flex-wrap gap-x-3 gap-y-1">
+                      {ad.label !== 'ended' && (
+                        <Link href={`/admin/profile/banner-ads/edit/${ad.adId}`} className={button}>Edit</Link>
+                      )}
+                      {(ad.label === 'running' || ad.label === 'upcoming') && (
+                        <button type="button" className={button} onClick={() => act(ad, 'pause')}>Pause</button>
+                      )}
+                      {ad.label === 'paused' && (
+                        <button type="button" className={button} onClick={() => act(ad, 'activate')}>Activate</button>
+                      )}
+                      <Link href={`/admin/profile/banner-ads/create?copy=${ad.adId}`} className={button}>Book again</Link>
+                      {ad.label !== 'ended' && (
+                        <button type="button" className="font-medium text-amber-700 hover:underline" onClick={() => act(ad, 'end', { title: `End "${ad.name}" now?`, message: 'This cannot be undone. Its numbers are kept.', confirmText: 'End ad' })}>
+                          End
+                        </button>
+                      )}
+                      {!ad.hasRun && (
+                        <button type="button" className="font-medium text-red-700 hover:underline" onClick={() => act(ad, 'delete', { title: `Delete "${ad.name}"?`, message: 'It has never been shown, so nothing is lost.', confirmText: 'Delete' })}>
+                          Delete
+                        </button>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
-      </div>
-    </div>
+      )}
+      {confirmBox}
+    </>
   );
 }
